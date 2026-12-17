@@ -57,6 +57,15 @@ end up with `~/opiz3-router` and `~/mini-net-man`, each with its own config.
 The service runs the binary in place, so keep it where it is; if you move it,
 run `-install` again.
 
+The router's service does not wait for the network, and the router starts
+without an uplink: it provides the Wi-Fi, the panel and the display, and the
+Ethernet port or the modem can come up later. The display and the panel show
+which uplinks are missing. (An earlier version waited for
+`network-online.target` and exited when neither uplink was up, restarting every
+10 seconds. A device installed by it needs `-update` for the second fix and
+`-install` again for the first.) mini-net-man's own service is left as its
+installer wrote it.
+
 `-install` needs the internet, can be run again at any time and only changes
 what is not already right. It:
 
@@ -69,7 +78,7 @@ what is not already right. It:
 | WireGuard | Enables `wg-quick@wg0` and has systemd retry it if it fails at boot. |
 | mini-net-man | Downloads the latest release for the CPU into `~/mini-net-man` (its `config.yaml` is created beside it), checks it against the release's `checksums.txt`, installs its service, and creates an API token for the router, which it stores in `config.json`. |
 | Network | Moves the image's own files out of `/etc/netplan` (to `netplan-backup/` next to the binary), writes the small fallback `/etc/netplan/opiz3-router.yaml` (DHCP on `end0` and the modem), masks NetworkManager, and lets systemd-networkd take over. The SSH session may drop for a moment. |
-| Service | Installs and starts the `opiz3-router` service, after mini-net-man. |
+| Service | Writes the `opiz3-router` service (again on every run, so it follows the binary and drops what an earlier version listed), enables it and starts it, or restarts it when the unit changed. It starts after mini-net-man and does not wait for the network. |
 
 Then reboot if it says so, and check that `/dev/spidev1.0` exists.
 

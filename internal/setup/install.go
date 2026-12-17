@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	goSystemd "github.com/alirezasn3/go-systemd"
 	"opiz3-router/internal/config"
 	"opiz3-router/internal/router"
 )
@@ -375,32 +374,61 @@ func (in *Installer) disableNetworkManager(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
-// installService creates and starts the router's service. It starts after
-// mini-net-man, which holds the bridge the router's panel listens on.
+// The router provides the LAN, the panel and the display, so it must not wait
+// for an uplink: with network-online.target in its dependencies, systemd holds
+// it back at boot (up to two minutes) while it waits for a network that may not
+// come. Dependencies can only be removed by editing the unit file itself; a
+// drop-in cannot take away what the unit file lists. mini-net-man's service is
+// left as its own installer wrote it.
+
+// routerUnit is the router's service. It starts after mini-net-man, which holds
+// the bridge the router's panel listens on, and does not wait for the network.
+func routerUnit(execStart string) string {
+	return `[Unit]
+Description=Orangepi Zero 3 Router
+After=mini-net-man.service
+Wants=mini-net-man.service
+
+[Service]
+Type=simple
+ExecStart=` + execStart + `
+Restart=on-failure
+RestartSec=10s
+
+[Install]
+WantedBy=multi-user.target
+`
+}
+
+// installService writes the router's service, enables it and starts it, or
+// restarts it when the unit changed. The unit is rewritten on every install,
+// so it follows the binary's location and drops what an earlier version listed.
 func (in *Installer) installService(ctx context.Context) error {
 	exe, e := os.Executable()
 	if e != nil {
 		return e
 	}
-	changed, e := in.dropIn(ServiceName+".service", "[Unit]\nAfter=mini-net-man.service\nWants=mini-net-man.service\n")
+	unit := filepath.Join(in.Paths.SystemdDir, ServiceName+".service")
+	changed, e := writeIfChanged(unit, []byte(routerUnit(in.execStart(exe))), 0o644)
 	if e != nil {
 		return e
 	}
 	if changed {
+		in.say("wrote %s", unit)
 		if _, e = in.Run.Run(ctx, "systemctl", "daemon-reload"); e != nil {
 			return e
 		}
 	}
-	return goSystemd.CreateService(&goSystemd.Service{
-		Name:        ServiceName,
-		Description: "Orangepi Zero 3 Router",
-		ExecStart:   in.execStart(exe),
-		Restart:     "on-failure",
-		RestartSec:  "10s",
-		After:       "network-online.target",
-		Wants:       "network-online.target",
-		WantedBy:    "multi-user.target",
-	})
+	if _, e = in.Run.Run(ctx, "systemctl", "enable", ServiceName); e != nil {
+		return e
+	}
+	// A running service keeps its old unit and binary until restarted.
+	action := "start"
+	if changed {
+		action = "restart"
+	}
+	_, e = in.Run.Run(ctx, "systemctl", action, ServiceName)
+	return e
 }
 
 // execStart is the service's command line: the binary where it is, with

@@ -38,19 +38,6 @@ func must(e error) {
 	}
 }
 
-// fail shows msg on the display, stops LEDs and exits so systemd restarts the service.
-func fail(d *display.Display, redLED *led.LED, msg string) {
-	log.Print(msg)
-	d.Text(msg, true)
-	d.NewLine(true)
-	d.Text("restarting...", true)
-	if redLED != nil {
-		redLED.StopBlink()
-	}
-	time.Sleep(time.Second * 3)
-	os.Exit(1)
-}
-
 func every(ctx context.Context, d time.Duration, fn func()) {
 	t := time.NewTicker(d)
 	defer t.Stop()
@@ -147,7 +134,7 @@ func main() {
 	must(redLED.Off())
 	must(greenLED.Off())
 
-	// blink red led while waiting for wan interface
+	// blink red led while the startup checks run
 	redLED.Blink(time.Millisecond*250, time.Millisecond*250)
 
 	// create and setup display instance
@@ -161,37 +148,43 @@ func main() {
 	must(netlink.LinkSubscribe(ch, subDone))
 	defer close(subDone)
 
-	usbModemConnected := false
-	ethernetConnected := false
+	// The router starts with or without an uplink. It is what provides the LAN,
+	// the panel and the display, and an uplink may come later (a modem that is
+	// still booting, a cable plugged in afterwards), so it never waits for one
+	// or exits because there is none. The status screen and the panel show what
+	// is missing.
+	uplink := false
 
 	// check ethernet interface
 	if link, e := netlink.LinkByName(ifaces.Ethernet); e == nil && link.Attrs().MasterIndex != 0 {
 		d.Text(ifaces.Ethernet+" is a LAN port", true)
 		d.NewLine(true)
 	} else if _, _, e = router.GetCIDRFromInterfaceName(ifaces.Ethernet); e != nil {
-		d.Text("failed to get "+ifaces.Ethernet, true)
+		d.Text("no address on "+ifaces.Ethernet, true)
 		d.NewLine(true)
 	} else {
 		d.Text(ifaces.Ethernet+" is connected", true)
 		d.NewLine(true)
-		ethernetConnected = true
+		uplink = true
 	}
 
 	// check usb modem interface
 	c, e := net.DialTimeout("tcp4", net.JoinHostPort(cfg.Modem.Address, "80"), time.Second*2)
 	if e != nil {
 		log.Println(e)
-		d.Text("failed to get "+ifaces.USBModem, true)
+		d.Text("no answer from "+ifaces.USBModem, true)
 		d.NewLine(true)
 	} else {
 		c.Close()
-		usbModemConnected = true
+		uplink = true
 		d.Text(ifaces.USBModem+" is connected", true)
 		d.NewLine(true)
 	}
 
-	if !ethernetConnected && !usbModemConnected {
-		fail(d, redLED, "failed to get wan interfaces")
+	if !uplink {
+		log.Print("no uplink yet; starting anyway")
+		d.Text("no uplink yet", true)
+		d.NewLine(true)
 	}
 
 	store := state.NewStore()

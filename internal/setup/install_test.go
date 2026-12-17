@@ -437,3 +437,54 @@ func TestNetplanBackupIsKeptWithTheApp(t *testing.T) {
 		t.Fatal("no app folder")
 	}
 }
+func TestRouterUnitDoesNotWaitForTheNetwork(t *testing.T) {
+	unit := routerUnit("/home/pi/opiz3-router/opiz3-router -config /x.json")
+	if strings.Contains(unit, "network-online") {
+		t.Fatalf("the router waits for the network:\n%s", unit)
+	}
+	for _, want := range []string{"After=mini-net-man.service\n", "Wants=mini-net-man.service\n", "ExecStart=/home/pi/opiz3-router/opiz3-router -config /x.json\n", "Restart=on-failure\n", "WantedBy=multi-user.target\n"} {
+		if !strings.Contains(unit, want) {
+			t.Errorf("missing %q in:\n%s", want, unit)
+		}
+	}
+}
+
+func TestInstallServiceWritesTheUnitItself(t *testing.T) {
+	ti := newTestInstaller(t)
+	unit := filepath.Join(ti.Paths.SystemdDir, "opiz3-router.service")
+
+	// An earlier version's unit, which waits for the network and runs the
+	// binary from another place, is replaced.
+	if e := os.MkdirAll(ti.Paths.SystemdDir, 0o755); e != nil {
+		t.Fatal(e)
+	}
+	old := "[Unit]\nAfter=network-online.target\nWants=network-online.target\n\n[Service]\nExecStart=/usr/local/bin/opiz3-router\n"
+	if e := os.WriteFile(unit, []byte(old), 0o644); e != nil {
+		t.Fatal(e)
+	}
+	if e := ti.installService(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	got, _ := os.ReadFile(unit)
+	exe, _ := os.Executable()
+	if strings.Contains(string(got), "network-online") || strings.Contains(string(got), "/usr/local/bin") || !strings.Contains(string(got), "ExecStart="+ti.execStart(exe)+"\n") {
+		t.Fatalf("unit:\n%s", got)
+	}
+	// systemd reads the new unit before the service is restarted into it.
+	order := map[string]int{}
+	for i, c := range ti.run.calls {
+		order[c] = i
+	}
+	if !(order["systemctl daemon-reload"] < order["systemctl enable opiz3-router"] && order["systemctl enable opiz3-router"] < order["systemctl restart opiz3-router"]) {
+		t.Fatalf("calls: %v", ti.run.calls)
+	}
+
+	// Run again: nothing changed, so a running service is left alone.
+	ti.run.calls = nil
+	if e := ti.installService(context.Background()); e != nil {
+		t.Fatal(e)
+	}
+	if ti.run.ran("systemctl daemon-reload") || ti.run.ran("systemctl restart") || !ti.run.ran("systemctl start opiz3-router") {
+		t.Fatalf("second run: %v", ti.run.calls)
+	}
+}
