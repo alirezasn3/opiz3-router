@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"opiz3-router/internal/fonts"
 	"opiz3-router/internal/setup"
 	"opiz3-router/internal/state"
 )
@@ -307,27 +308,6 @@ func TestWiFiSettings(t *testing.T) {
 	}
 }
 
-type fakeScanner struct {
-	scans int
-	err   error
-}
-
-func (f *fakeScanner) TriggerScan() error {
-	f.scans++
-	return f.err
-}
-
-func TestNetworkScanAction(t *testing.T) {
-	sc := &fakeScanner{}
-	h := NewHandler(state.NewStore(), Options{Scanner: sc})
-	if rec := post(t, h, "/api/network/scan", `{}`, nil); rec.Code != http.StatusAccepted {
-		t.Fatalf("status %d %s", rec.Code, rec.Body)
-	}
-	if sc.scans != 1 {
-		t.Fatalf("scans = %d, want 1", sc.scans)
-	}
-}
-
 type fakeUpdater struct {
 	calls []string
 	err   error
@@ -414,5 +394,59 @@ func TestRulesActions(t *testing.T) {
 	}
 	if rec := post(t, h, "/api/rules/enforce", `{"enabled":false}`, map[string]string{"Sec-Fetch-Site": "cross-site"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("cross-site: status %d", rec.Code)
+	}
+}
+
+type fakeSMS struct {
+	msgs []state.SMS
+	err  error
+	n    int
+}
+
+func (f *fakeSMS) Inbox(context.Context) ([]state.SMS, error) {
+	f.n++
+	return f.msgs, f.err
+}
+
+func TestSMSIsReadOnlyWhenAsked(t *testing.T) {
+	r := &fakeSMS{msgs: []state.SMS{{ID: 2, Sender: "VIP", Text: "urgent"}, {ID: 1, Sender: "Bank", Text: "hello"}}}
+	h := NewHandler(state.NewStore(), Options{SMS: r})
+
+	// Nothing reads the modem until the panel asks.
+	if r.n != 0 {
+		t.Fatalf("read %d times before anyone asked", r.n)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://172.16.0.1/api/sms", nil))
+	if rec.Code != http.StatusOK || r.n != 1 || rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("status %d, %d reads, cache %q", rec.Code, r.n, rec.Header().Get("Cache-Control"))
+	}
+	var body struct {
+		Messages []state.SMS `json:"messages"`
+	}
+	if e := json.Unmarshal(rec.Body.Bytes(), &body); e != nil || len(body.Messages) != 2 || body.Messages[0].Text != "urgent" {
+		t.Fatalf("body = %s, %v", rec.Body, e)
+	}
+
+	r.err = errors.New("cannot reach the modem")
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://172.16.0.1/api/sms", nil))
+	if rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "cannot reach the modem") {
+		t.Fatalf("error: status %d %s", rec.Code, rec.Body)
+	}
+
+	// Reading is a GET only; a POST must not reach the modem.
+	n := r.n
+	if rec := post(t, h, "/api/sms", `{}`, nil); rec.Code != http.StatusMethodNotAllowed || r.n != n {
+		t.Fatalf("POST: status %d, %d reads", rec.Code, r.n-n)
+	}
+}
+
+func TestFontIsServedFromTheOneEmbeddedCopy(t *testing.T) {
+	h := NewHandler(state.NewStore(), Options{})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest("GET", "http://172.16.0.1/"+fonts.File, nil))
+	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "font/ttf" || rec.Body.Len() != len(fonts.UbuntuMono) || rec.Body.Len() == 0 {
+		t.Fatalf("status %d, type %q, %d bytes (want %d)", rec.Code, rec.Header().Get("Content-Type"), rec.Body.Len(), len(fonts.UbuntuMono))
 	}
 }

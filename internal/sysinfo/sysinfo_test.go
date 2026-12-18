@@ -27,34 +27,6 @@ duid 00:01:00:01:2c:1f
 	}
 }
 
-func TestParseStationDump(t *testing.T) {
-	in := `Station 12:34:56:78:9A:BC (on wlan0)
-	inactive time:	304 ms
-	rx bytes:	18816
-	rx packets:	173
-	tx bytes:	5695
-	signal:  	-42 [-42] dBm
-	signal avg:	-43 [-43] dBm
-	connected time:	83 seconds
-Station 12:34:56:78:9a:bd (on wlan0)
-	signal:  	-70 dBm
-`
-	st, e := ParseStationDump(strings.NewReader(in))
-	if e != nil {
-		t.Fatal(e)
-	}
-	if len(st) != 2 {
-		t.Fatalf("got %d stations", len(st))
-	}
-	want := Station{MAC: "12:34:56:78:9a:bc", Signal: -42, ConnectedSeconds: 83, InactiveMillis: 304, RxBytes: 18816, TxBytes: 5695}
-	if st[0] != want {
-		t.Fatalf("station 0 = %+v", st[0])
-	}
-	if st[1].Signal != -70 {
-		t.Fatalf("station 1 = %+v", st[1])
-	}
-}
-
 func TestParseProcFiles(t *testing.T) {
 	if up, e := ParseUptime("12345.67 40000.00\n"); e != nil || up != 12345.67 {
 		t.Fatalf("uptime = %v, %v", up, e)

@@ -5,7 +5,6 @@ go 1.25.0
 require (
 	github.com/alirezasn3/dlink-dwr-910m-api v0.0.0-20260903163535-186220212e90
 	github.com/alirezasn3/go-systemd v1.3.0
-	github.com/google/gopacket v1.1.19
 	github.com/nwhirschfeld/periph.io-st7789 v0.0.0-20230115003730-402dab70a059
 	github.com/vishvananda/netlink v1.3.1
 	golang.org/x/image v0.44.0

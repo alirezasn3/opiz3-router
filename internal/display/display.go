@@ -2,7 +2,6 @@ package display
 
 import (
 	"bytes"
-	_ "embed"
 	"fmt"
 	"image"
 	"image/color"
@@ -14,11 +13,9 @@ import (
 	"golang.org/x/image/math/fixed"
 	"time"
 
+	"opiz3-router/internal/fonts"
 	"opiz3-router/internal/state"
 )
-
-//go:embed fonts/UbuntuMono-Regular.ttf
-var fontBytes []byte
 
 const (
 	ScreenWidth  = 240
@@ -59,7 +56,7 @@ func (d *Display) initFrame() error {
 	d.py = 12
 	d.buffer = make([]color.RGBA, ScreenWidth*ScreenHeight)
 
-	ttf, e := opentype.Parse(fontBytes)
+	ttf, e := opentype.Parse(fonts.UbuntuMono)
 	if e != nil {
 		return fmt.Errorf("failed to parse font file: %w", e)
 	}

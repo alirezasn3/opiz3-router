@@ -202,7 +202,6 @@ main {
 .feed-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .feed-time { color: var(--muted); font-size: 11px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .sms-sender { font-weight: 600; font-size: 12px; overflow-wrap: anywhere; }
-.tag-new { margin-left: 6px; font-size: 10px; font-weight: 600; color: #fff; background: var(--series-rx); border-radius: 3px; padding: 1px 4px; vertical-align: 1px; }
 .sms-text { margin-top: 3px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-2); unicode-bidi: plaintext; font-size: 12px; }
 .log-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px; align-items: baseline; }
 .log-item .status { font-weight: 500; color: var(--ink); overflow-wrap: anywhere; font-size: 12px; }

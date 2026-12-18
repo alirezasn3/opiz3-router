@@ -72,7 +72,7 @@ what is not already right. It:
 | Step | What it does |
 |---|---|
 | Config | Creates `config.json` next to the binary and, if there is none, a random Wi-Fi passphrase, which it prints at the end. |
-| Packages | `apt install`s whichever of `wireguard-tools hostapd dnsmasq iw netplan.io nftables` is missing. APT sources are left alone, and no service starts before it is configured. |
+| Packages | `apt install`s whichever of `wireguard-tools hostapd dnsmasq netplan.io nftables` is missing. APT sources are left alone, and no service starts before it is configured. |
 | DNS | Makes sure `systemd-resolved` runs and `/etc/resolv.conf` points at it (the image's file, kept by NetworkManager, is saved as `resolv.conf.backup` next to the binary), and gives it the servers in `network.dns` (`1.1.1.1` and `8.8.8.8`) for every uplink. Without this the router's own lookups, WireGuard's endpoint among them, fail when only the modem is up, because the old file names the DNS server of the home network behind Ethernet. |
 | Display | Adds `overlay_prefix=sun50i-h616` and `overlays=spi1-cs0-spidev` to `/boot/orangepiEnv.txt`, keeping the other lines. This needs a reboot. |
 | Wi-Fi and DHCP | Writes `/etc/hostapd/hostapd.conf` (access point `wlan0`, bridged to `br0`) and `/etc/dnsmasq.d/br0.conf` (DHCP on `br0`), and enables both services. They wait for `br0`, which mini-net-man creates, and retry if it is late. |
@@ -210,26 +210,17 @@ After startup the display shows:
   - `BRIDGE`: the LAN bridge (Wi-Fi access point and, in server mode, the
     Ethernet port), with the number of clients online.
 - **Footer:** the latest notification with a colored dot, such as a link
-  change, a VPN state change or `SMS from ...` (SMS stay for 5 minutes, others
-  for 30 seconds), otherwise the panel address.
-
-## Network discovery (Ethernet uplink)
-
-The router discovers devices on the IPv4 subnet connected through `interfaces.ethernet`
-(`end0` by default). It sends raw ARP requests on the Ethernet interface and
-collects replies with their MAC addresses. Names are resolved using:
-dnsmasq DHCP leases, reverse DNS, mDNS, LLMNR, and NetBIOS name service. If no
-name is available, it falls back to the MAC manufacturer from the Wireshark `manuf` database embedded
-in the binary. Discovered devices are displayed live in the web panel's **Network discovery** card.
+  change or a VPN state change (shown for 30 seconds), otherwise the panel
+  address.
 
 ## LCD status display & power control
 
 The ST7789 display is dedicated to a clean, focused **Status screen**:
-- Top banner: VPN protection status (Protected, Blocked, Unprotected, Leaking)
+- Top banner: VPN protection status (Protected, Blocked, Unprotected, Not enforced)
 - Uplinks: Ethernet (`ETH`) and 4G modem (`4G`) with signal meter
 - WireGuard tunnel (`VPN`): live throughput and handshake health
 - LAN clients (`BRIDGE`): online client count
-- Footer: recent notification or SMS alert
+- Footer: the latest notification
 
 The display backlight and rendering can be turned off or on directly from the web panel's **LCD display** card to save power when the router is running unattended.
 
@@ -335,21 +326,20 @@ login was printed by `-install`; change it with
 
 The panel listens on `http://172.16.0.1/` by default and is only reachable from
 the LAN. It shows VPN protection state, live tunnel throughput, uplinks, the
-4G modem, SMS messages from the modem's inbox, a log of the last 100
-notifications, connected clients, whether mini-net-man holds the router's
+4G modem, a log of the last 100 notifications, connected clients (from the
+DHCP leases), whether mini-net-man holds the router's
 setup, and system health. It also changes the Wi-Fi settings and the Ethernet
 port mode, decides whether the router keeps mini-net-man's rules in place, and
 updates the software. Everything else about the network is in mini-net-man's panel.
 
 The notification log covers link changes of the router's interfaces, VPN state
-changes, new SMS, and losing or regaining contact with mini-net-man. It is kept in memory, so it starts
-empty when the router restarts. SMS already in the inbox at startup are not
-reported as new.
+changes, new releases, and losing or regaining contact with mini-net-man. It is
+kept in memory, so it starts empty when the router restarts.
 
-The whole modem inbox is read every 20 seconds and messages are recognised by
-sender, date and text. The log shows `sms: N messages in the modem's inbox` at
-startup, `sms: new message from ...` for each new one, and
-`sms: cannot read the modem's inbox: ...` if reading fails.
+The **SMS** card reads the modem's inbox only when you click **Load messages**
+(and again on **Refresh**); nothing polls the modem, and there is no alert for a
+new message. It lists the newest 50 messages, newest first. `GET /api/sms`
+returns them as JSON.
 
 Set `panel.password` in the config to require HTTP basic auth (user
 `panel.username`, default `admin`).
@@ -360,9 +350,3 @@ API: `GET /api/status` returns the current status as JSON and
 ## License
 
 opiz3-router is released under the MIT License; see [LICENSE](LICENSE).
-
-The embedded MAC-vendor database (`internal/netscan/manuf`) is derived from the
-[Wireshark](https://www.wireshark.org/) `manuf` file, which combines the public
-IEEE OUI registry with Wireshark's own additions, and is used only to show a
-device's likely manufacturer. If you redistribute your own build, keep this
-attribution; Wireshark's data carries its own license terms.

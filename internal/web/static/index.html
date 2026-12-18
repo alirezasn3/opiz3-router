@@ -72,34 +72,6 @@
       </section>
     </div>
 
-    <section class="card card-wide" aria-labelledby="netscan-title">
-      <div class="card-title-row">
-        <div>
-          <h2 id="netscan-title">Network discovery</h2>
-          <span class="muted" id="netscan-sub"></span>
-        </div>
-        <div class="card-actions">
-          <span class="muted" id="netscan-status"></span>
-          <button type="button" class="btn btn-sm" id="netscan-btn">Scan</button>
-        </div>
-      </div>
-      <p class="note" id="netscan-note" hidden></p>
-      <div class="table-wrap">
-        <table class="table-compact">
-          <thead>
-            <tr>
-              <th>Name</th>
-              <th>IP address</th>
-              <th>MAC address</th>
-              <th>Manufacturer</th>
-              <th>Status</th>
-            </tr>
-          </thead>
-          <tbody id="netscan-table"></tbody>
-        </table>
-      </div>
-    </section>
-
     <section class="card card-wide" aria-labelledby="display-title">
       <div class="card-title-row">
         <div>
@@ -200,8 +172,13 @@
     <div class="grid">
       <section class="card" aria-labelledby="sms-title">
         <div class="card-title-row">
-          <h2 id="sms-title">SMS</h2>
-          <span class="muted" id="sms-count"></span>
+          <div>
+            <h2 id="sms-title">SMS</h2>
+            <span class="muted" id="sms-count"></span>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn btn-sm" id="sms-load">Load messages</button>
+          </div>
         </div>
         <p class="note" id="sms-note" hidden></p>
         <ul class="feed" id="sms-list"></ul>
@@ -220,7 +197,7 @@
       <h2 id="clients-title">Clients</h2>
       <div class="table-wrap">
         <table>
-          <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th>Link</th><th class="num">Signal</th><th class="num">Connected</th><th class="num">Lease ends</th></tr></thead>
+          <thead><tr><th>Name</th><th>IP address</th><th>MAC address</th><th class="num">Lease ends</th></tr></thead>
           <tbody id="clients-table"></tbody>
         </table>
       </div>

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"image/color"
 	"net"
-	"slices"
 	"strings"
 	"time"
 
@@ -22,7 +21,7 @@ const (
 	Good
 	Warning
 	Critical
-	// Info is for neutral news such as a new SMS.
+	// Info is for neutral news.
 	Info
 )
 
@@ -30,12 +29,8 @@ const (
 // tunnel is reported as possibly broken.
 const HandshakeStale = 3 * time.Minute
 
-// How long a notification stays in the footer. SMS stay longer because they
-// are easy to miss.
-const (
-	NotificationVisible = 30 * time.Second
-	SMSVisible          = 5 * time.Minute
-)
+// NotificationVisible is how long a notification stays in the footer.
+const NotificationVisible = 30 * time.Second
 
 // MaxBars is the number of bars in the 4G signal meter.
 const MaxBars = 5
@@ -291,24 +286,14 @@ func Build(snap state.Snapshot, cfg config.Config, now time.Time) Model {
 	return m
 }
 
+// footerNotification is the newest notification, while it is still fresh.
 func footerNotification(log []state.Notification, now time.Time) (state.Notification, bool) {
-	for _, n := range slices.Backward(log) {
-		age := now.Sub(n.Time)
-		if age < visibleFor(n) {
+	if len(log) > 0 {
+		if n := log[len(log)-1]; now.Sub(n.Time) < NotificationVisible {
 			return n, true
-		}
-		if age >= SMSVisible {
-			break
 		}
 	}
 	return state.Notification{}, false
-}
-
-func visibleFor(n state.Notification) time.Duration {
-	if n.Source == "sms" {
-		return SMSVisible
-	}
-	return NotificationVisible
 }
 
 func protection(snap state.Snapshot, now time.Time) (Level, string, string) {

@@ -1,5 +1,5 @@
 // Package sysinfo parses the text formats the router reads its status from:
-// dnsmasq leases, `iw station dump` and /proc files. The parsers take readers
+// dnsmasq leases and /proc files. The parsers take readers
 // so they can be tested on any platform.
 package sysinfo
 
@@ -44,54 +44,6 @@ func ParseLeases(r io.Reader) ([]Lease, error) {
 		leases = append(leases, l)
 	}
 	return leases, s.Err()
-}
-
-type Station struct {
-	MAC              string
-	Signal           int
-	ConnectedSeconds int64
-	InactiveMillis   int64
-	RxBytes          uint64
-	TxBytes          uint64
-}
-
-// ParseStationDump parses the output of `iw dev <iface> station dump`.
-func ParseStationDump(r io.Reader) ([]Station, error) {
-	var stations []Station
-	var cur *Station
-	s := bufio.NewScanner(r)
-	for s.Scan() {
-		line := s.Text()
-		if rest, ok := strings.CutPrefix(line, "Station "); ok {
-			stations = append(stations, Station{MAC: strings.ToLower(strings.Fields(rest)[0])})
-			cur = &stations[len(stations)-1]
-			continue
-		}
-		if cur == nil {
-			continue
-		}
-		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
-		if !ok {
-			continue
-		}
-		fields := strings.Fields(value)
-		if len(fields) == 0 {
-			continue
-		}
-		switch key {
-		case "signal":
-			cur.Signal, _ = strconv.Atoi(fields[0])
-		case "connected time":
-			cur.ConnectedSeconds, _ = strconv.ParseInt(fields[0], 10, 64)
-		case "inactive time":
-			cur.InactiveMillis, _ = strconv.ParseInt(fields[0], 10, 64)
-		case "rx bytes":
-			cur.RxBytes, _ = strconv.ParseUint(fields[0], 10, 64)
-		case "tx bytes":
-			cur.TxBytes, _ = strconv.ParseUint(fields[0], 10, 64)
-		}
-	}
-	return stations, s.Err()
 }
 
 // ParseUptime parses /proc/uptime and returns the uptime in seconds.

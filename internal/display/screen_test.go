@@ -21,7 +21,7 @@ func healthy() state.Snapshot {
 		},
 		WireGuard: state.WireGuard{Up: true, Peers: []state.Peer{{LastHandshake: testNow.Add(-time.Minute), RxRate: 400000, TxRate: 36000}}},
 		Modem:     state.Modem{Reachable: true, NetworkType: " LTE\n", SignalStrength: "-71 \t dBm", SignalLevel: 3},
-		Clients:   []state.Client{{Online: true, Wireless: true}, {Online: true}, {Online: false, Wireless: true}},
+		Clients:   []state.Client{{Online: true}, {Online: true}, {Online: false}},
 		Routing:   state.Routing{Synced: true, VPN: "up", KillSwitch: true},
 	}
 }
@@ -104,22 +104,16 @@ func TestFooterNotificationExpiry(t *testing.T) {
 	s := healthy()
 	s.Notifications = []state.Notification{{Time: testNow.Add(-time.Minute), Level: state.Warning, Source: "link", Text: "ETH down"}}
 	if m := Build(s, config.Default(), testNow); m.FooterDot {
-		t.Errorf("a minute-old link event is still shown: %q", m.Footer)
-	}
-	s.Notifications = append(s.Notifications, state.Notification{Time: testNow.Add(-2 * time.Minute), Level: state.Info, Source: "sms", Text: "SMS from 1000"})
-	if m := Build(s, config.Default(), testNow); m.Footer != "SMS from 1000" || m.FooterLevel != Info {
-		t.Errorf("SMS not shown for longer: %q %v", m.Footer, m.FooterLevel)
+		t.Errorf("a minute-old event is still shown: %q", m.Footer)
 	}
 
+	// The newest notification is shown while it is fresh.
 	s.Notifications = append(s.Notifications, state.Notification{Time: testNow.Add(-10 * time.Second), Level: state.Good, Source: "link", Text: "4G up"})
-	if m := Build(s, config.Default(), testNow); m.Footer != "4G up" {
-		t.Errorf("fresh link event not shown: %q", m.Footer)
+	if m := Build(s, config.Default(), testNow); m.Footer != "4G up" || !m.FooterDot || m.FooterLevel != Good {
+		t.Errorf("fresh event not shown: %q dot=%v level=%v", m.Footer, m.FooterDot, m.FooterLevel)
 	}
-	if m := Build(s, config.Default(), testNow.Add(time.Minute)); m.Footer != "SMS from 1000" {
-		t.Errorf("expired link event hides the SMS: %q", m.Footer)
-	}
-	if m := Build(s, config.Default(), testNow.Add(4*time.Minute)); m.FooterDot {
-		t.Errorf("SMS shown after its time: %q", m.Footer)
+	if m := Build(s, config.Default(), testNow.Add(time.Minute)); m.FooterDot {
+		t.Errorf("event shown after its time: %q", m.Footer)
 	}
 }
 

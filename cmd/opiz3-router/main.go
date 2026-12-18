@@ -21,7 +21,6 @@ import (
 	"opiz3-router/internal/display"
 	"opiz3-router/internal/led"
 	"opiz3-router/internal/mnm"
-	"opiz3-router/internal/netscan"
 	"opiz3-router/internal/router"
 	"opiz3-router/internal/setup"
 	"opiz3-router/internal/state"
@@ -206,8 +205,6 @@ func main() {
 
 	must(collector.Start(ctx, cfg, store))
 
-	scanner := netscan.NewScanner(cfg, store)
-
 	webDone := make(chan struct{})
 	if cfg.Panel.Enabled {
 		d.Text("panel: "+strings.TrimSuffix(cfg.Panel.Listen, ":80"), true)
@@ -218,7 +215,7 @@ func main() {
 		handler := web.NewHandler(store, panelOptions(cfg, *configPath, panelControls{
 			Network: switcher,
 			Display: displayCtrl,
-			Scanner: scanner,
+			SMS:     collector.NewSMSReader(cfg),
 			Syncer:  syncer,
 			Updater: updater,
 		}))

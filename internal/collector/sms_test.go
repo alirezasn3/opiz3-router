@@ -1,17 +1,19 @@
 package collector
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	dwr910m "github.com/alirezasn3/dlink-dwr-910m-api"
-	"opiz3-router/internal/state"
 )
 
 type fakeModem struct {
@@ -40,61 +42,81 @@ func sms(id int64, sender, date, text string) dwr910m.Message {
 	return dwr910m.Message{ID: id, Sender: sender, Date: date, Content: text}
 }
 
-func TestSMSCollectorNotifiesOnlyNewMessages(t *testing.T) {
-	fake := &fakeModem{pageSize: 2}
+func newReader(srv *httptest.Server) *SMSReader {
+	return &SMSReader{modem: dwr910m.New(srv.URL, 2*time.Second)}
+}
+
+func TestInboxIsNewestFirstAndListsEachMessageOnce(t *testing.T) {
+	fake := &fakeModem{pageSize: 10}
 	srv := httptest.NewServer(fake)
 	defer srv.Close()
-
-	store := state.NewStore()
-	c := newSMSCollector(dwr910m.New(srv.URL, 2*time.Second))
-	old := []dwr910m.Message{
-		sms(0, "Irancell", "2026-09-20 09:00:00", "first"),
-		sms(1, "Irancell", "2026-09-22 10:00:00", "second"),
-		sms(2, "Bank", "2026-09-24 10:59:00", "third"),
-	}
-
-	fake.set(old...)
-	c.collect(store)
-	snap := store.Snapshot()
-	if !snap.SMS.Available || len(snap.SMS.Messages) != 3 || len(snap.Notifications) != 0 {
-		t.Fatalf("after first read: sms=%+v notifications=%+v", snap.SMS, snap.Notifications)
-	}
-	if want := time.Date(2026, 9, 24, 10, 59, 0, 0, time.Local); !snap.SMS.Messages[0].Time.Equal(want) {
-		t.Fatalf("newest time = %v, want %v (modem local time)", snap.SMS.Messages[0].Time, want)
-	}
-
 	fake.set(
-		sms(5, "Irancell", "2026-09-20 09:00:00", "first"),
-		sms(6, "Irancell", "2026-09-22 10:00:00", "second"),
-		sms(7, "Bank", "2026-09-24 10:59:00", "third"),
-		sms(0, "+989121234567", "2026-09-25 12:00:00", "new"),
+		sms(1, "Irancell", "25/09/2026 09:00", "old"),
+		sms(2, "VIP", "25/09/2026 11:00", "urgent"),
+		sms(3, "VIP", "25/09/2026 11:00", "urgent"), // the modem listed it twice
+		sms(4, "Bank", "25/09/2026 10:00", "middle"),
 	)
-	c.collect(store)
-	snap = store.Snapshot()
-	if len(snap.SMS.Messages) != 4 || snap.SMS.Messages[0].Text != "new" {
-		t.Fatalf("inbox not newest first: %+v", snap.SMS.Messages)
+	got, e := newReader(srv).Inbox(context.Background())
+	if e != nil {
+		t.Fatal(e)
 	}
-	n, ok := snap.LatestNotification()
-	if !ok || len(snap.Notifications) != 1 || n.Source != "sms" || n.Text != "SMS from +989121234567" {
-		t.Fatalf("notifications = %+v", snap.Notifications)
+	var texts []string
+	for _, m := range got {
+		texts = append(texts, m.Text)
 	}
+	if want := []string{"urgent", "middle", "old"}; !slices.Equal(texts, want) {
+		t.Fatalf("messages = %v, want %v", texts, want)
+	}
+	if got[0].Sender != "VIP" || got[0].Time.IsZero() {
+		t.Fatalf("first = %+v", got[0])
+	}
+}
 
-	c.collect(store)
-	if got := len(store.Snapshot().Notifications); got != 1 {
-		t.Fatalf("notifications = %d after an unchanged read", got)
+func TestInboxReadsEveryPageButKeepsOnlyTheNewest(t *testing.T) {
+	fake := &fakeModem{pageSize: 10}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	var msgs []dwr910m.Message
+	for i := range smsLimit + 20 {
+		msgs = append(msgs, sms(int64(i+1), "Irancell", fmt.Sprintf("25/09/2026 10:%02d", i%60), fmt.Sprintf("message %d", i)))
 	}
-
-	fake.set(append(old, sms(9, "Odd", "yesterday", "no date"))...)
-	c.collect(store)
-	if snap = store.Snapshot(); snap.SMS.Error != "" || len(snap.SMS.Messages) != 4 {
-		t.Fatalf("bad date broke the read: %+v", snap.SMS)
+	fake.set(append(msgs, sms(999, "VIP", "25/09/2026 11:00", "urgent"))...)
+	got, e := newReader(srv).Inbox(context.Background())
+	if e != nil {
+		t.Fatal(e)
 	}
+	if len(got) != smsLimit || got[0].Text != "urgent" {
+		t.Fatalf("len = %d, first = %+v", len(got), got[0])
+	}
+}
 
+func TestInboxOrdersByIDWhenTheModemsDatesCannotBeRead(t *testing.T) {
+	fake := &fakeModem{pageSize: 10}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	fake.set(sms(1, "A", "someday", "first"), sms(3, "A", "later", "third"), sms(2, "A", "sometime", "second"))
+	got, e := newReader(srv).Inbox(context.Background())
+	if e != nil || len(got) != 3 || got[0].Text != "third" || got[2].Text != "first" || !got[0].Time.IsZero() {
+		t.Fatalf("got %+v, %v", got, e)
+	}
+}
+
+func TestEmptyInboxIsAnEmptyList(t *testing.T) {
+	fake := &fakeModem{pageSize: 10}
+	srv := httptest.NewServer(fake)
+	defer srv.Close()
+	got, e := newReader(srv).Inbox(context.Background())
+	if e != nil || got == nil || len(got) != 0 {
+		t.Fatalf("got %v, %v (a nil list would be sent as null)", got, e)
+	}
+}
+
+func TestInboxReportsAModemThatIsNotThere(t *testing.T) {
+	srv := httptest.NewServer(&fakeModem{pageSize: 10})
+	r := newReader(srv)
 	srv.Close()
-	c.collect(store)
-	snap = store.Snapshot()
-	if snap.SMS.Error == "" || len(snap.SMS.Messages) != 4 {
-		t.Fatalf("after modem loss: %+v", snap.SMS)
+	if _, e := r.Inbox(context.Background()); e == nil || !strings.Contains(e.Error(), "cannot reach the modem") {
+		t.Fatalf("error = %v", e)
 	}
 }
 
@@ -110,30 +132,5 @@ func TestCleanModemText(t *testing.T) {
 		if got := cleanModemText(in); got != want {
 			t.Errorf("cleanModemText(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestNewSMSIsListedFirst(t *testing.T) {
-	fake := &fakeModem{pageSize: 10}
-	srv := httptest.NewServer(fake)
-	defer srv.Close()
-	store := state.NewStore()
-	c := newSMSCollector(dwr910m.New(srv.URL, 2*time.Second))
-
-	var old []dwr910m.Message
-	for i := range smsLimit + 20 {
-		old = append(old, sms(int64(i+1), "Irancell", fmt.Sprintf("25/09/2026 10:%02d", i%60), fmt.Sprintf("old %d", i)))
-	}
-	fake.set(old...)
-	c.collect(store)
-
-	fake.set(append(old, sms(999, "VIP", "25/09/2026 11:00", "urgent"))...)
-	c.collect(store)
-	snap := store.Snapshot()
-	if len(snap.SMS.Messages) != smsLimit {
-		t.Fatalf("len = %d, want %d", len(snap.SMS.Messages), smsLimit)
-	}
-	if snap.SMS.Messages[0].Text != "urgent" {
-		t.Fatalf("newest message not on top: %+v", snap.SMS.Messages[0])
 	}
 }

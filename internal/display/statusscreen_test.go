@@ -33,7 +33,7 @@ func TestDrawStatus(t *testing.T) {
 		},
 		WireGuard: state.WireGuard{Up: true, Peers: []state.Peer{{LastHandshake: now.Add(-time.Minute), RxRate: 400000, TxRate: 36000}}},
 		Modem:     state.Modem{Reachable: true, NetworkType: "LTE", SignalStrength: "-71 dBm", SignalLevel: 3},
-		Clients:   []state.Client{{Online: true, Wireless: true}, {Online: true, Wireless: true}, {Online: true}},
+		Clients:   []state.Client{{Online: true}, {Online: true}, {Online: true}},
 		Routing:   state.Routing{Synced: true, VPN: "up", KillSwitch: true},
 	}
 	down := snap

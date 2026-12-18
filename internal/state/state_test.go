@@ -19,7 +19,7 @@ func TestSnapshotIsACopy(t *testing.T) {
 	if again.Clients[0].MAC != "aa" || again.Interfaces[0].Addresses[0] != "172.16.0.1/12" {
 		t.Fatal("snapshot shares memory with the store")
 	}
-	if again.WireGuard.Peers == nil || again.Traffic == nil {
+	if again.WireGuard.Peers == nil {
 		t.Fatal("empty slices should not be nil")
 	}
 }
@@ -49,32 +49,19 @@ func TestSubscribeCoalescesAndUnsubscribes(t *testing.T) {
 	}
 }
 
-func TestAddTrafficKeepsLatest(t *testing.T) {
-	var snap Snapshot
-	for i := range HistoryLength + 10 {
-		snap.AddTraffic(TrafficSample{RxRate: float64(i)})
-	}
-	if len(snap.Traffic) != HistoryLength {
-		t.Fatalf("len = %d", len(snap.Traffic))
-	}
-	if snap.Traffic[0].RxRate != 10 || snap.Traffic[HistoryLength-1].RxRate != HistoryLength+9 {
-		t.Fatalf("wrong window: first %v last %v", snap.Traffic[0].RxRate, snap.Traffic[HistoryLength-1].RxRate)
-	}
-}
-
 func TestConcurrentUpdates(t *testing.T) {
 	s := NewStore()
 	var wg sync.WaitGroup
-	for i := range 8 {
+	for range 8 {
 		wg.Go(func() {
 			for range 100 {
-				s.Update(func(snap *Snapshot) { snap.AddTraffic(TrafficSample{RxRate: float64(i)}) })
+				s.Update(func(snap *Snapshot) { snap.Clients = append(snap.Clients, Client{MAC: "aa"}) })
 				_ = s.Snapshot()
 			}
 		})
 	}
 	wg.Wait()
-	if n := len(s.Snapshot().Traffic); n != HistoryLength {
+	if n := len(s.Snapshot().Clients); n != 800 {
 		t.Fatalf("len = %d", n)
 	}
 }

@@ -1,13 +1,9 @@
 package collector
 
 import (
-	"cmp"
 	"context"
-	"encoding/json"
-	"fmt"
 	"log"
 	"os"
-	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +36,6 @@ func Start(ctx context.Context, cfg config.Config, store *state.Store) error {
 
 	go every(ctx, 2*time.Second, func() { links.collect(store) })
 	go every(ctx, 3*time.Second, func() { collectModem(dwr, store) })
-	sms := newSMSCollector(dwr)
-	go every(ctx, smsInterval, func() { sms.collect(store) })
 	go every(ctx, 5*time.Second, func() { collectClients(cfg, store) })
 	go every(ctx, 5*time.Second, func() { collectSystem(store) })
 	return nil
@@ -106,135 +100,6 @@ func collectModem(dwr *dwr910m.DWR910M, store *state.Store) {
 		}
 	}
 	store.Update(func(s *state.Snapshot) { s.Modem = m })
-}
-
-const smsInterval = 20 * time.Second
-const smsLimit = 50
-const smsMaxPages = 30
-
-type smsCollector struct {
-	modem    *dwr910m.DWR910M
-	seen     map[string]time.Time
-	primed   bool
-	lastErr  string
-	badDates map[string]bool
-}
-
-func newSMSCollector(modem *dwr910m.DWR910M) *smsCollector {
-	return &smsCollector{modem: modem, seen: map[string]time.Time{}, badDates: map[string]bool{}}
-}
-
-var modemDateLayouts = []string{
-	"2006-01-02 15:04:05",
-	"2006/01/02 15:04:05",
-	"2006-01-02T15:04:05",
-	"02/01/2006 15:04:05",
-	"2006-01-02 15:04",
-	"02/01/2006 15:04",
-}
-
-func parseModemDate(s string) (time.Time, bool) {
-	s = strings.TrimSpace(s)
-	for _, layout := range modemDateLayouts {
-		if t, e := time.ParseInLocation(layout, s, time.Local); e == nil {
-			return t, true
-		}
-	}
-	return time.Time{}, false
-}
-
-func dateShape(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '0' && r <= '9' {
-			return '0'
-		}
-		return r
-	}, s)
-}
-
-func smsKey(m dwr910m.Message) string {
-	return m.Sender + "\x00" + m.Date + "\x00" + m.Content
-}
-
-func readInbox(modem *dwr910m.DWR910M) ([]dwr910m.Message, error) {
-	var all []dwr910m.Message
-	for page := 1; page <= smsMaxPages; page++ {
-		res, e := modem.C.Get(fmt.Sprintf("%s/PageList?pageIndex=%d", modem.Address, page))
-		if e != nil {
-			return nil, e
-		}
-		var p dwr910m.Messages
-		e = json.NewDecoder(res.Body).Decode(&p)
-		res.Body.Close()
-		if e != nil {
-			return nil, fmt.Errorf("inbox page %d: %w", page, e)
-		}
-		all = append(all, p.Messages...)
-		if len(p.Messages) == 0 || int64(page) >= p.TotalPages {
-			break
-		}
-	}
-	return all, nil
-}
-
-func (c *smsCollector) collect(store *state.Store) {
-	msgs, e := readInbox(c.modem)
-	if e != nil {
-		if e.Error() != c.lastErr {
-			log.Printf("sms: cannot read the modem's inbox: %v", e)
-			c.lastErr = e.Error()
-		}
-		store.Update(func(s *state.Snapshot) { s.SMS.Error = e.Error() })
-		return
-	}
-	c.lastErr = ""
-
-	var inbox, fresh []state.SMS
-	listed := map[string]bool{}
-	for _, m := range msgs {
-		key := smsKey(m)
-		if listed[key] {
-			continue
-		}
-		listed[key] = true
-		t, ok := parseModemDate(m.Date)
-		if shape := dateShape(m.Date); !ok && !c.badDates[shape] {
-			c.badDates[shape] = true
-			log.Printf("sms: cannot read the modem's date %q; ordering by arrival instead", m.Date)
-		}
-		received, known := c.seen[key]
-		if !known {
-			if c.primed {
-				received = time.Now()
-			}
-			c.seen[key] = received
-		}
-		sms := state.SMS{ID: m.ID, Sender: m.Sender, Time: t, ReceivedAt: received, Text: m.Content}
-		inbox = append(inbox, sms)
-		if !known && c.primed {
-			fresh = append(fresh, sms)
-		}
-	}
-	if !c.primed {
-		log.Printf("sms: %d messages in the modem's inbox", len(inbox))
-	}
-	c.primed = true
-
-	slices.SortStableFunc(inbox, func(a, b state.SMS) int {
-		return cmp.Or(b.ReceivedAt.Compare(a.ReceivedAt), b.Time.Compare(a.Time), cmp.Compare(b.ID, a.ID))
-	})
-	if len(inbox) > smsLimit {
-		inbox = inbox[:smsLimit]
-	}
-	store.Update(func(s *state.Snapshot) {
-		s.SMS = state.SMSInbox{Available: true, Messages: inbox}
-	})
-
-	slices.SortStableFunc(fresh, func(a, b state.SMS) int { return a.Time.Compare(b.Time) })
-	for _, m := range fresh {
-		log.Printf("sms: new message from %s", m.Sender)
-		store.Notify(state.Info, "sms", "SMS from "+m.Sender)
-	}
 }
 
 func collectSystem(store *state.Store) {

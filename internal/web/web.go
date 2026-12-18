@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"opiz3-router/internal/fonts"
 	"opiz3-router/internal/setup"
 	"opiz3-router/internal/state"
 )
@@ -45,8 +46,8 @@ type Options struct {
 	Rules RulesController
 	// WiFi, when set, lets the panel change the access point and DHCP settings.
 	WiFi WiFiController
-	// Scanner, when set, lets the panel trigger network discovery scans.
-	Scanner NetworkScanner
+	// SMS, when set, lets the panel read the modem's inbox on demand.
+	SMS SMSReader
 }
 
 // DisplayController controls display power and wake settings.
@@ -74,9 +75,9 @@ type WiFiController interface {
 	Update(ctx context.Context, s setup.Settings) error
 }
 
-// NetworkScanner triggers on-demand network discovery scans.
-type NetworkScanner interface {
-	TriggerScan() error
+// SMSReader reads the modem's inbox when asked.
+type SMSReader interface {
+	Inbox(ctx context.Context) ([]state.SMS, error)
 }
 
 // NetworkSwitcher changes the router's network setup. Errors are shown to
@@ -101,6 +102,11 @@ func NewHandler(store *state.Store, opts Options) http.Handler {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /", http.FileServerFS(files))
+	mux.HandleFunc("GET /"+fonts.File, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "font/ttf")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(fonts.UbuntuMono)
+	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Cache-Control", "no-store")
@@ -124,10 +130,19 @@ func NewHandler(store *state.Store, opts Options) http.Handler {
 		mux.Handle("POST /api/network/keep", action(func(*http.Request) error { return n.KeepSwitch() }))
 		mux.Handle("POST /api/network/undo", action(func(*http.Request) error { return n.UndoSwitch() }))
 	}
-	if sc := opts.Scanner; sc != nil {
-		mux.Handle("POST /api/network/scan", action(func(*http.Request) error {
-			return sc.TriggerScan()
-		}))
+	if sr := opts.SMS; sr != nil {
+		mux.HandleFunc("GET /api/sms", func(w http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+			defer cancel()
+			msgs, e := sr.Inbox(ctx)
+			if e != nil {
+				writeError(w, http.StatusBadGateway, e)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Cache-Control", "no-store")
+			_ = json.NewEncoder(w).Encode(map[string]any{"messages": msgs})
+		})
 	}
 	if d := opts.Display; d != nil {
 		mux.Handle("POST /api/display/power", action(func(r *http.Request) error {

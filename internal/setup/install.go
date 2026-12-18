@@ -21,7 +21,7 @@ import (
 const ServiceName = "opiz3-router"
 
 // Packages the router needs that a stock image may lack.
-var packages = []string{"wireguard-tools", "hostapd", "dnsmasq", "iw", "netplan.io", "nftables"}
+var packages = []string{"wireguard-tools", "hostapd", "dnsmasq", "netplan.io", "nftables"}
 
 // Installer makes a stock Orange Pi Ubuntu image ready to run the router.
 // Every step can be run again: it only changes what is not already right.

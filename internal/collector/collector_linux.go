@@ -3,17 +3,13 @@
 package collector
 
 import (
-	"bytes"
 	"cmp"
-	"context"
 	"errors"
 	"log"
 	"net"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/vishvananda/netlink"
@@ -99,7 +95,6 @@ func (c *wireguardCollector) collect(store *state.Store) {
 	wg.ListenPort = dev.ListenPort
 
 	now := time.Now()
-	sample := state.TrafficSample{Time: now}
 	seen := map[string]bool{}
 	for _, p := range dev.Peers {
 		key := p.PublicKey.String()
@@ -120,8 +115,6 @@ func (c *wireguardCollector) collect(store *state.Store) {
 		cur := counterSample{at: now, rx: uint64(p.ReceiveBytes), tx: uint64(p.TransmitBytes)}
 		peer.RxRate, peer.TxRate = rates(c.prev[key], cur)
 		c.prev[key] = cur
-		sample.RxRate += peer.RxRate
-		sample.TxRate += peer.TxRate
 		wg.Peers = append(wg.Peers, peer)
 	}
 	for key := range c.prev {
@@ -129,22 +122,7 @@ func (c *wireguardCollector) collect(store *state.Store) {
 			delete(c.prev, key)
 		}
 	}
-	store.Update(func(s *state.Snapshot) {
-		s.WireGuard = wg
-		s.AddTraffic(sample)
-	})
-}
-
-var iwWarning sync.Once
-
-func stationDump(iface string) ([]sysinfo.Station, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	out, e := exec.CommandContext(ctx, "iw", "dev", iface, "station", "dump").Output()
-	if e != nil {
-		return nil, e
-	}
-	return sysinfo.ParseStationDump(bytes.NewReader(out))
+	store.Update(func(s *state.Snapshot) { s.WireGuard = wg })
 }
 
 func collectClients(cfg config.Config, store *state.Store) {
@@ -170,21 +148,6 @@ func collectClients(cfg config.Config, store *state.Store) {
 		}
 	} else if !errors.Is(e, os.ErrNotExist) {
 		log.Printf("failed to read DHCP leases: %v", e)
-	}
-
-	wirelessInfo := false
-	if cfg.Interfaces.Wireless != "" {
-		stations, e := stationDump(cfg.Interfaces.Wireless)
-		if e != nil {
-			iwWarning.Do(func() { log.Printf("wireless clients unavailable (iw station dump): %v", e) })
-		}
-		wirelessInfo = e == nil
-		for _, st := range stations {
-			c := get(st.MAC)
-			c.Wireless, c.Online = true, true
-			c.Signal, c.ConnectedSeconds = st.Signal, st.ConnectedSeconds
-			c.RxBytes, c.TxBytes = st.RxBytes, st.TxBytes
-		}
 	}
 
 	if br, e := netlink.LinkByName(cfg.Interfaces.Bridge); e == nil {
@@ -219,8 +182,5 @@ func collectClients(cfg config.Config, store *state.Store) {
 		}
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Hostname), strings.ToLower(b.Hostname)), cmp.Compare(a.IP, b.IP), cmp.Compare(a.MAC, b.MAC))
 	})
-	store.Update(func(s *state.Snapshot) {
-		s.Clients = clients
-		s.WirelessInfo = wirelessInfo
-	})
+	store.Update(func(s *state.Snapshot) { s.Clients = clients })
 }

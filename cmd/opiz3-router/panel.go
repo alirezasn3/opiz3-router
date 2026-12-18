@@ -13,7 +13,7 @@ import (
 type panelControls struct {
 	Network web.NetworkSwitcher
 	Display web.DisplayController
-	Scanner web.NetworkScanner
+	SMS     web.SMSReader
 	Syncer  *mnm.Syncer
 	Updater web.UpdateController
 }
@@ -27,7 +27,7 @@ func panelOptions(cfg config.Config, cfgPath string, c panelControls) web.Option
 		Password: cfg.Panel.Password,
 		Network:  c.Network,
 		Display:  c.Display,
-		Scanner:  c.Scanner,
+		SMS:      c.SMS,
 		Updater:  c.Updater,
 		Rules:    mnm.NewRules(c.Syncer, cfgPath),
 		WiFi:     setup.NewAP(cfg, cfgPath),

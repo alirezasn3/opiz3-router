@@ -19,15 +19,15 @@ import (
 
 type noopControls struct{}
 
-func (noopControls) SetEthernetMode(string) error     { return nil }
-func (noopControls) KeepSwitch() error                { return nil }
-func (noopControls) UndoSwitch() error                { return nil }
-func (noopControls) SetDisplayPower(bool) error       { return nil }
-func (noopControls) SetWakeOnNotification(bool) error { return nil }
-func (noopControls) TriggerScan() error               { return nil }
-func (noopControls) Check(context.Context) error      { return nil }
-func (noopControls) Install(context.Context) error    { return nil }
-func (noopControls) Rollback(context.Context) error   { return nil }
+func (noopControls) SetEthernetMode(string) error               { return nil }
+func (noopControls) KeepSwitch() error                          { return nil }
+func (noopControls) UndoSwitch() error                          { return nil }
+func (noopControls) SetDisplayPower(bool) error                 { return nil }
+func (noopControls) SetWakeOnNotification(bool) error           { return nil }
+func (noopControls) Inbox(context.Context) ([]state.SMS, error) { return nil, nil }
+func (noopControls) Check(context.Context) error                { return nil }
+func (noopControls) Install(context.Context) error              { return nil }
+func (noopControls) Rollback(context.Context) error             { return nil }
 
 func testPanel(t *testing.T) (web.Options, http.Handler) {
 	t.Helper()
@@ -40,7 +40,7 @@ func testPanel(t *testing.T) (web.Options, http.Handler) {
 	// The syncer is never started; it only has to exist.
 	syncer := mnm.NewSyncer(cfg, mnm.NewClient("http://127.0.0.1:1", "x"), store)
 	n := noopControls{}
-	opts := panelOptions(cfg, cfgPath, panelControls{Network: n, Display: n, Scanner: n, Syncer: syncer, Updater: n})
+	opts := panelOptions(cfg, cfgPath, panelControls{Network: n, Display: n, SMS: n, Syncer: syncer, Updater: n})
 	return opts, web.NewHandler(store, opts)
 }
 
@@ -67,7 +67,7 @@ func TestPanelRoutesExist(t *testing.T) {
 		{"POST", "/api/network/ethernet-mode", `{"mode":"lan"}`},
 		{"POST", "/api/network/keep", `{}`},
 		{"POST", "/api/network/undo", `{}`},
-		{"POST", "/api/network/scan", `{}`},
+		{"GET", "/api/sms", ""},
 		{"POST", "/api/display/power", `{"powered":true}`},
 		{"POST", "/api/display/wake-on-notification", `{"enabled":true}`},
 		{"POST", "/api/update/check", `{}`},

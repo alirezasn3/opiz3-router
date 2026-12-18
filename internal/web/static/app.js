@@ -103,10 +103,8 @@ function render(snap) {
   renderRules(snap);
   renderUpdate(snap, now);
   renderInterfaces(snap);
-  renderSMS(snap, now);
   renderLog(snap, now);
   renderEthernet(snap);
-  renderNetworkScan(snap, now);
   renderDisplay(snap);
 }
 
@@ -147,11 +145,8 @@ function renderWAN(snap) {
 
 function renderClients(snap, now) {
   const online = snap.clients.filter((c) => c.online);
-  const wifi = online.filter((c) => c.wireless).length;
   $("clients-count").textContent = String(online.length);
-  $("clients-sub").textContent = snap.wireless_info
-    ? `${wifi} on Wi-Fi, ${online.length - wifi} wired · ${snap.clients.length} known`
-    : `${snap.clients.length} known`;
+  $("clients-sub").textContent = `${snap.clients.length} known`;
 
   const rows = snap.clients.map((c) => {
     const expiry = parseTime(c.lease_expiry);
@@ -159,12 +154,9 @@ function renderClients(snap, now) {
       el("td", {}, clientName(c)),
       el("td", { class: "mono", text: c.ip || "–" }),
       el("td", { class: "mono", text: c.mac }),
-      el("td", { text: !snap.wireless_info ? "–" : c.wireless ? "Wi-Fi" : "Wired" }),
-      el("td", { class: "num", text: c.wireless && c.signal ? `${c.signal} dBm` : "–" }),
-      el("td", { class: "num", text: c.connected_seconds ? fmtDuration(c.connected_seconds) : "–" }),
       el("td", { class: "num", text: expiry == null ? (c.ip ? "never" : "–") : "in " + fmtDuration((expiry - now) / 1000) }));
   });
-  $("clients-table").replaceChildren(...(rows.length ? rows : [emptyRow(7, "No clients yet")]));
+  $("clients-table").replaceChildren(...(rows.length ? rows : [emptyRow(4, "No clients yet")]));
 }
 
 function clientName(c) {
@@ -350,100 +342,14 @@ function feedEmpty(text) {
   return el("li", { class: "empty", text });
 }
 
-function renderSMS(snap, now) {
-  const sms = snap.sms;
-  const note = $("sms-note");
-  note.hidden = true;
-  if (!sms.available) {
-    note.hidden = false;
-    note.textContent = sms.error ? `Can't read the modem's inbox: ${sms.error}` : "Reading the modem's inbox…";
-  } else if (sms.error) {
-    note.hidden = false;
-    note.textContent = "The modem isn't answering; showing the messages read last.";
-  }
-  $("sms-count").textContent = sms.available ? `${sms.messages.length} message${sms.messages.length === 1 ? "" : "s"}` : "";
-  const items = sms.messages.map((m) => el("li", {},
-    el("div", { class: "feed-head" },
-      el("span", { class: "sms-sender" }, m.sender || "Unknown sender",
-        parseTime(m.received_at) != null ? el("span", { class: "tag-new", text: "New" }) : null),
-      el("span", { class: "feed-time", text: feedTime(parseTime(m.time) ?? parseTime(m.received_at), now) })),
-    el("div", { class: "sms-text", dir: "auto", text: m.text })));
-  $("sms-list").replaceChildren(...(items.length ? items : sms.available ? [feedEmpty("No messages")] : []));
-}
-
 function renderLog(snap, now) {
-  const sources = { link: "Link", vpn: "VPN", sms: "SMS", guard: "Routing", router: "Router" };
+  const sources = { link: "Link", vpn: "VPN", update: "Update", router: "Router" };
   const items = [...snap.notifications].reverse().map((n) => el("li", { class: "log-item" },
     statusBadge(n.level, n.text),
     el("span", { class: "feed-time", text: feedTime(parseTime(n.time), now) }),
     el("span", { class: "log-source", text: sources[n.source] || n.source })));
   $("log-count").textContent = snap.notifications.length ? `last ${snap.notifications.length}` : "";
   $("log-list").replaceChildren(...(items.length ? items : [feedEmpty("Nothing yet")]));
-}
-
-// ---- network discovery ----
-
-let scanAction = null;
-
-function deviceName(d) {
-  const badge = statusBadge(d.reachable ? "good" : "neutral", d.name || "Unknown device");
-  badge.classList.add("plain");
-  badge.title = d.reachable ? "Reachable" : "Offline";
-  badge.firstElementChild.setAttribute("aria-label", badge.title);
-  badge.firstElementChild.removeAttribute("aria-hidden");
-  badge.firstElementChild.setAttribute("role", "img");
-  return badge;
-}
-
-function renderNetworkScan(snap, now) {
-  const scan = snap.network_scan || {};
-  const active = scan.active;
-  const updated = parseTime(scan.updated_at);
-  const devCount = scan.devices ? scan.devices.length : 0;
-
-  $("netscan-status").textContent = scan.error
-    ? "Scan error"
-    : active
-    ? "Scanning…"
-    : updated
-    ? `Updated ${fmtAgo(updated, now)}`
-    : "Idle";
-
-  const scanBtn = $("netscan-btn");
-  if (scanBtn) {
-    scanBtn.disabled = active || !!scanAction;
-    scanBtn.textContent = active ? "Scanning…" : scanAction || "Scan";
-  }
-
-  const sub = [];
-  if (scan.interface) sub.push(`via ${scan.interface}`);
-  if (scan.subnet) sub.push(scan.subnet);
-  if (devCount > 0) sub.push(`${devCount} device${devCount === 1 ? "" : "s"} found`);
-  $("netscan-sub").textContent = sub.join(" · ");
-
-  const note = $("netscan-note");
-  if (scan.error) {
-    note.hidden = false;
-    note.textContent = scan.error;
-  } else {
-    note.hidden = true;
-  }
-
-  const devices = scan.devices || [];
-  const rows = devices.map((d) => {
-    const reachable = d.reachable;
-    return el("tr", {},
-      el("td", {}, deviceName(d)),
-      el("td", { class: "mono", text: d.ip || "–" }),
-      el("td", { class: "mono", text: d.mac || "–" }),
-      el("td", { text: d.manufacturer || "–" }),
-      el("td", {}, statusBadge(reachable ? "good" : "neutral", reachable ? "Reachable" : "Offline"))
-    );
-  });
-
-  $("netscan-table").replaceChildren(
-    ...(rows.length ? rows : [emptyRow(5, active ? "Scanning network…" : "Click Scan to discover devices on the Ethernet network")])
-  );
 }
 
 // ---- LCD display power ----
@@ -559,21 +465,6 @@ function renderInterfaces(snap) {
 
 // ---- Event Listeners ----
 
-const scanBtn = $("netscan-btn");
-if (scanBtn) {
-  scanBtn.addEventListener("click", async () => {
-    scanAction = "Starting…";
-    if (latest) renderNetworkScan(latest, Date.now());
-    try {
-      await postAction("api/network/scan", {});
-    } catch (e) {
-      alert("Scan failed: " + e.message);
-    }
-    scanAction = null;
-    if (latest) renderNetworkScan(latest, Date.now());
-  });
-}
-
 const displayToggleBtn = $("display-toggle-btn");
 if (displayToggleBtn) {
   displayToggleBtn.addEventListener("click", async () => {
@@ -659,6 +550,41 @@ $("rules-restore").addEventListener("click", async () => {
   rulesBusy = false;
   if (latest) renderRules(latest);
 });
+
+// ---- SMS ----
+// The modem's inbox is read when the button is clicked, not on a timer.
+
+let smsLoaded = false;
+
+async function loadSMS() {
+  const btn = $("sms-load"), note = $("sms-note");
+  btn.disabled = true;
+  btn.textContent = "Loading…";
+  note.hidden = true;
+  try {
+    const res = await fetch("api/sms", { cache: "no-store" });
+    let body = {};
+    try { body = await res.json(); } catch { /* not JSON */ }
+    if (!res.ok) throw new Error(body.error || `The router answered ${res.status}.`);
+    const now = Date.now();
+    const items = body.messages.map((m) => el("li", {},
+      el("div", { class: "feed-head" },
+        el("span", { class: "sms-sender", text: m.sender || "Unknown sender" }),
+        el("span", { class: "feed-time", text: feedTime(parseTime(m.time), now) })),
+      el("div", { class: "sms-text", dir: "auto", text: m.text })));
+    $("sms-list").replaceChildren(...(items.length ? items : [feedEmpty("No messages")]));
+    $("sms-count").textContent = `${items.length} message${items.length === 1 ? "" : "s"}`;
+    smsLoaded = true;
+  } catch (e) {
+    note.hidden = false;
+    note.textContent = `Can't read the modem's inbox: ${e.message}`;
+  }
+  btn.disabled = false;
+  btn.textContent = smsLoaded ? "Refresh" : "Load messages";
+}
+
+$("sms-load").addEventListener("click", loadSMS);
+$("sms-list").replaceChildren(feedEmpty("Not loaded. Click Load messages to read the modem's inbox."));
 
 // ---- Wi-Fi access point ----
 

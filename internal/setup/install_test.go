@@ -41,7 +41,6 @@ func newTestInstaller(t *testing.T) *testInstall {
 
 func TestInstallPackagesInstallsOnlyWhatIsMissing(t *testing.T) {
 	ti := newTestInstaller(t)
-	ti.run.replies["dpkg-query -W -f=${db:Status-Status} iw"] = "installed"
 	ti.run.replies["dpkg-query -W -f=${db:Status-Status} nftables"] = "installed"
 	// While apt runs, services must be kept from starting.
 	ti.run.replies["env DEBIAN_FRONTEND"] = ""
