@@ -76,6 +76,7 @@ func (in *Installer) Install(ctx context.Context) error {
 	}{
 		{"config", in.ensureConfig},
 		{"packages", in.installPackages},
+		{"DNS", in.configureDNS},
 		{"display overlay", in.enableDisplayOverlay},
 		{"access point and DHCP", in.configureAP},
 		{"WireGuard", in.configureWireGuard},
@@ -240,6 +241,83 @@ const networkdConf = `# Written by opiz3-router. systemd-networkd must leave the
 ManageForeignRoutingPolicyRules=no
 ManageForeignRoutes=no
 `
+
+// resolvedStub is the resolv.conf systemd-resolved keeps: it points at the
+// resolver on 127.0.0.53, which uses whatever DNS servers are configured, on
+// whichever uplink is up.
+const resolvedStub = "/run/systemd/resolve/stub-resolv.conf"
+
+// configureDNS makes the router's own name lookups (WireGuard resolving its
+// endpoint, for one) work on whichever uplink is up. The image's
+// /etc/resolv.conf was kept by NetworkManager, which is turned off below, so
+// it is left naming the DNS server of the network it last saw (the home router
+// behind Ethernet, say) and every lookup fails once only the modem is up.
+func (in *Installer) configureDNS(ctx context.Context) error {
+	changed := false
+	if len(in.Cfg.Network.DNS) > 0 {
+		conf := "# Written by opiz3-router. These servers are used on every uplink, in\n" +
+			"# addition to what each uplink hands out.\n[Resolve]\nDNS=" + strings.Join(in.Cfg.Network.DNS, " ") + "\n"
+		c, e := writeIfChanged(in.Paths.ResolvedConf, []byte(conf), 0o644)
+		if e != nil {
+			return e
+		}
+		changed = c
+	}
+	linked, e := in.useResolvedStub()
+	if e != nil {
+		return e
+	}
+	if _, e = in.Run.Run(ctx, "systemctl", "enable", "--now", "systemd-resolved"); e != nil {
+		return e
+	}
+	if changed {
+		in.say("wrote %s", in.Paths.ResolvedConf)
+		if _, e = in.Run.Run(ctx, "systemctl", "restart", "systemd-resolved"); e != nil {
+			return e
+		}
+	}
+	if !changed && !linked {
+		in.say("already set up")
+	}
+	return nil
+}
+
+// useResolvedStub points the resolv.conf file at systemd-resolved's, keeping
+// the old one next to the router's binary. It reports whether it changed.
+func (in *Installer) useResolvedStub() (bool, error) {
+	path := in.Paths.ResolvConf
+	if fi, e := os.Lstat(path); e == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if target, e := os.Readlink(path); e == nil && strings.Contains(target, "systemd/resolve/") {
+			return false, nil
+		}
+	}
+	if old, e := os.ReadFile(path); e == nil {
+		backup := filepath.Join(in.AppDir, "resolv.conf.backup")
+		if _, e := os.Stat(backup); os.IsNotExist(e) {
+			if e = os.MkdirAll(in.AppDir, 0o755); e != nil {
+				return false, e
+			}
+			if e = os.WriteFile(backup, old, 0o644); e != nil {
+				return false, e
+			}
+			in.say("kept the old %s as %s", path, backup)
+		}
+	}
+	if e := os.MkdirAll(filepath.Dir(path), 0o755); e != nil {
+		return false, e
+	}
+	tmp := path + ".opiz3-router"
+	_ = os.Remove(tmp)
+	if e := os.Symlink(resolvedStub, tmp); e != nil {
+		return false, e
+	}
+	if e := os.Rename(tmp, path); e != nil {
+		_ = os.Remove(tmp)
+		return false, e
+	}
+	in.say("%s now uses systemd-resolved", path)
+	return true, nil
+}
 
 var tableOff = regexp.MustCompile(`(?im)^\s*Table\s*=\s*off\s*$`)
 

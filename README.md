@@ -73,6 +73,7 @@ what is not already right. It:
 |---|---|
 | Config | Creates `config.json` next to the binary and, if there is none, a random Wi-Fi passphrase, which it prints at the end. |
 | Packages | `apt install`s whichever of `wireguard-tools hostapd dnsmasq iw netplan.io nftables` is missing. APT sources are left alone, and no service starts before it is configured. |
+| DNS | Makes sure `systemd-resolved` runs and `/etc/resolv.conf` points at it (the image's file, kept by NetworkManager, is saved as `resolv.conf.backup` next to the binary), and gives it the servers in `network.dns` (`1.1.1.1` and `8.8.8.8`) for every uplink. Without this the router's own lookups, WireGuard's endpoint among them, fail when only the modem is up, because the old file names the DNS server of the home network behind Ethernet. |
 | Display | Adds `overlay_prefix=sun50i-h616` and `overlays=spi1-cs0-spidev` to `/boot/orangepiEnv.txt`, keeping the other lines. This needs a reboot. |
 | Wi-Fi and DHCP | Writes `/etc/hostapd/hostapd.conf` (access point `wlan0`, bridged to `br0`) and `/etc/dnsmasq.d/br0.conf` (DHCP on `br0`), and enables both services. They wait for `br0`, which mini-net-man creates, and retry if it is late. |
 | WireGuard | Enables `wg-quick@wg0` and has systemd retry it if it fails at boot. |

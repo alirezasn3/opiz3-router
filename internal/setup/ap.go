@@ -24,6 +24,8 @@ type Paths struct {
 	WireGuardDir  string
 	PolicyRC      string
 	NetworkdConf  string
+	ResolvConf    string
+	ResolvedConf  string
 }
 
 // DefaultPaths are the system's files. The backup of the image's own netplan
@@ -38,6 +40,8 @@ func DefaultPaths(appDir string) Paths {
 		WireGuardDir:  "/etc/wireguard",
 		PolicyRC:      "/usr/sbin/policy-rc.d",
 		NetworkdConf:  "/etc/systemd/networkd.conf.d/opiz3-router.conf",
+		ResolvConf:    "/etc/resolv.conf",
+		ResolvedConf:  "/etc/systemd/resolved.conf.d/opiz3-router.conf",
 	}
 }
 

@@ -55,6 +55,8 @@ func testPaths(t *testing.T) Paths {
 		WireGuardDir:  filepath.Join(d, "wireguard"),
 		PolicyRC:      filepath.Join(d, "policy-rc.d"),
 		NetworkdConf:  filepath.Join(d, "networkd.conf.d", "opiz3-router.conf"),
+		ResolvConf:    filepath.Join(d, "etc", "resolv.conf"),
+		ResolvedConf:  filepath.Join(d, "resolved.conf.d", "opiz3-router.conf"),
 	}
 }
 
